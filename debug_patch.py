@@ -22,7 +22,7 @@ async def main():
         "severity": "sev2",
         "environment": "unknown",
         "auto_pr": True,
-        "repo_path": "C:/Users/sufya/.band-repos/sufyann004__Follant",
+        "repo_path": "C:/Users/sufya/.incident-repos/sufyann004__Follant",
         "docker_image": "node:20-bookworm-slim",
         "setup_command": "apt-get update -qq && apt-get install -y -qq patch && (npm ci 2>/dev/null || npm install --no-audit --no-fund)",
         "repro_command": "npm run lint",
@@ -32,9 +32,9 @@ async def main():
     }
 
     state = IncidentState(raw_alert=RawAlert(payload=alert))
-    state.repo_path = "C:/Users/sufya/.band-repos/sufyann004__Follant"
+    state.repo_path = "C:/Users/sufya/.incident-repos/sufyann004__Follant"
     state.repo_full_name = "sufyann004/Follant"
-    state.repo_files = load_repo_files("C:/Users/sufya/.band-repos/sufyann004__Follant")
+    state.repo_files = load_repo_files("C:/Users/sufya/.incident-repos/sufyann004__Follant")
     state.context = IncidentContext(
         service="Follant",
         environment="unknown",

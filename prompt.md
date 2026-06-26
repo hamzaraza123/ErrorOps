@@ -1,11 +1,10 @@
-You are an expert Python/FastAPI engineer. I am building a multi-agent production incident response system called Band-of-Agents. Here is everything you need to know:
+You are an expert Python/FastAPI engineer. I am building a multi-agent production incident response system called ErrorOps. Here is everything you need to know:
 
 ## Project Structure
 - `backend/main.py` — FastAPI app with WebSocket `/ws/incidents` and REST POST `/incidents`
 - `backend/agent_loop.py` — IncidentOrchestrator, DockerContainerExecutor, build_agents()
 - `backend/schemas.py` — Pydantic models: IncidentContext, ReproPlan, RegressionTests, CandidatePatches, ValidationSwarmResult, RCAReport, IncidentState
 - `backend/inference.py` — InferenceClients with json_call()
-- `backend/band_runtime.py` — Band/thenvoi agent adapter
 - `services/checkout/handler.py` — mock buggy microservice for demo
 - `demo_alert.json` — sample alert payload
 

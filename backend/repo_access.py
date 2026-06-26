@@ -25,7 +25,7 @@ _SKIP_DIRS = {
 
 def repos_root() -> Path:
     return Path(
-        os.getenv("REPOS_ROOT", Path.home() / ".band-repos")
+        os.getenv("REPOS_ROOT", Path.home() / ".incident-repos")
     ).expanduser().resolve()
 
 

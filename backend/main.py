@@ -55,7 +55,7 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="Band Incident Response", lifespan=lifespan)
+app = FastAPI(title="Incident Response Pipeline", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=os.getenv(
@@ -281,7 +281,7 @@ ul{{color:#94a3b8;font-size:14px;padding-left:20px}} li{{margin-bottom:6px}}
 <section><h2>Contributing Factors</h2>{li_list(factors)}</section>
 <section><h2>Prevention Recommendations</h2>{li_list(recommendations)}</section>
 <section><h2>Full RCA</h2>{code_block(rca_markdown)}</section>
-<div class="ft">Band-of-Agents autonomous incident response · Run {e(run_id[:8])}</div>
+<div class="ft">Autonomous incident response pipeline · Run {e(run_id[:8])}</div>
 </div></body></html>"""
 
     return HTMLResponse(

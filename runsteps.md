@@ -5,15 +5,15 @@ Get-NetTCPConnection -LocalPort 8000,3000,3001 -ErrorAction SilentlyContinue |
   ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }
 Start everything:
 
-cd d:\Band-of-Agents-Hackathon
+cd C:\Users\lenovo\Downloads\Projects\ErrorOps
 .\scripts\start.ps1
 Manual:
 
 # Terminal 1
-cd d:\Band-of-Agents-Hackathon
+cd C:\Users\lenovo\Downloads\Projects\ErrorOps
 .\venv\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
 # Terminal 2
-cd d:\Band-of-Agents-Hackathon\frontend
+cd C:\Users\lenovo\Downloads\Projects\ErrorOps\frontend
 npm run dev
 Headless E2E:
 

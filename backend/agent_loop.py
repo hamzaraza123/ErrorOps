@@ -45,6 +45,8 @@ from backend.schemas import (
     Severity,
     Stage,
     ValidationSwarmResult,
+    PatchResult,
+    ValidationReport,
 )
 
 Fallback = Callable[[IncidentState], BaseModel]
@@ -376,8 +378,8 @@ class DockerContainerExecutor:
             },
             network_disabled=self.config.network_disabled,
             labels={
-                "band.incident_response": "true",
-                "band.incident_response.job": self.label,
+                "incident_response": "true",
+                "incident_response.job": self.label,
             },
         )
         self._log_chunks.append(f"[container-started] image={self.config.image} job={self.label}")
@@ -607,7 +609,7 @@ def _docker_verify_patch(
             detach=True,
             working_dir="/",
             volumes={abs_repo_path: {"bind": "/workspace_src", "mode": "ro"}},
-            labels={"band.incident_response": "true", "band.preflight": "true"},
+            labels={"incident_response": "true", "preflight": "true"},
         )
 
         try:
@@ -973,13 +975,13 @@ def _pipeline_agents() -> list[dict[str, str]]:
             "name": AGENT_DISPLAY_NAMES[Stage.TRIAGE],
             "mention": agent_mention(Stage.TRIAGE),
             "stage": Stage.TRIAGE.value,
-            "kind": "band",
+            "kind": "agent",
         },
         {
             "name": AGENT_DISPLAY_NAMES[Stage.REPRO],
             "mention": agent_mention(Stage.REPRO),
             "stage": Stage.REPRO.value,
-            "kind": "band",
+            "kind": "agent",
         },
         {
             "name": "Repro Sandbox",
@@ -991,13 +993,19 @@ def _pipeline_agents() -> list[dict[str, str]]:
             "name": AGENT_DISPLAY_NAMES[Stage.TEST],
             "mention": agent_mention(Stage.TEST),
             "stage": Stage.TEST.value,
-            "kind": "band",
+            "kind": "agent",
         },
         {
             "name": AGENT_DISPLAY_NAMES[Stage.FIX],
             "mention": agent_mention(Stage.FIX),
             "stage": Stage.FIX.value,
-            "kind": "band",
+            "kind": "agent",
+        },
+        {
+            "name": AGENT_DISPLAY_NAMES[Stage.VALIDATE],
+            "mention": agent_mention(Stage.VALIDATE),
+            "stage": Stage.VALIDATE.value,
+            "kind": "agent",
         },
         {
             "name": "Validation Swarm",
@@ -1009,7 +1017,7 @@ def _pipeline_agents() -> list[dict[str, str]]:
             "name": AGENT_DISPLAY_NAMES[Stage.RCA],
             "mention": agent_mention(Stage.RCA),
             "stage": Stage.RCA.value,
-            "kind": "band",
+            "kind": "agent",
         },
         {
             "name": "Orchestrator",
@@ -1045,7 +1053,32 @@ class IncidentOrchestrator:
             repo_path=repo_path,
             repo_full_name=repo_full_name,
         )
-        yield self._event(state, Stage.TRIAGE, "orchestrator", "queued", {"alert": alert})
+        yield self._event(
+            state,
+            Stage.TRIAGE,
+            "orchestrator",
+            "queued",
+            {
+                "alert": alert,
+                "docker_available": True,
+                "pipeline": [
+                    {"stage": "triage", "label": "Triage"},
+                    {"stage": "repro", "label": "Reproduce"},
+                    {"stage": "test", "label": "Test"},
+                    {"stage": "fix", "label": "Fix"},
+                    {"stage": "validate", "label": "Validate"},
+                    {"stage": "rca", "label": "RCA"},
+                ],
+                "agents": [
+                    {"name": "Alert Triager", "mention": "@alert-triager", "stage": "triage", "kind": "agent"},
+                    {"name": "Incident Reproducer", "mention": "@incident-reproducer", "stage": "repro", "kind": "agent"},
+                    {"name": "Regression Test Generator", "mention": "@test-generator", "stage": "test", "kind": "agent"},
+                    {"name": "Patch Generator", "mention": "@patch-generator", "stage": "fix", "kind": "agent"},
+                    {"name": "QA Validator", "mention": "@qa-validator", "stage": "validate", "kind": "agent"},
+                    {"name": "RCA Publisher", "mention": "@rca-publisher", "stage": "rca", "kind": "agent"},
+                ],
+            },
+        )
 
         while state.current_stage not in {Stage.DONE, Stage.FAILED}:
 
@@ -1244,10 +1277,11 @@ class IncidentOrchestrator:
             state.errors.append(f"repo_files: {exc}")
 
     async def _run_validation_stage(self, state: IncidentState) -> AsyncIterator[AgentEvent]:
+        qa_agent = self.agents[Stage.VALIDATE]
         yield self._event(
             state,
             Stage.VALIDATE,
-            "Validation Swarm",
+            qa_agent.name,
             "active",
             self._stage_payload(state),
         )
@@ -1257,7 +1291,7 @@ class IncidentOrchestrator:
             yield self._event(
                 state,
                 Stage.FAILED,
-                "Validation Swarm",
+                qa_agent.name,
                 "failed",
                 error="validation requires candidate patches and regression tests",
             )
@@ -1272,12 +1306,23 @@ class IncidentOrchestrator:
             yield self._event(
                 state,
                 Stage.FAILED,
-                "Validation Swarm",
+                qa_agent.name,
                 "failed",
                 error="no candidate patches to validate",
             )
             return
 
+        # 1. Run the QA Validator LLM agent statically to analyze candidate patches
+        qa_report = await qa_agent.run(state, self.llm)
+        yield self._event(
+            state,
+            Stage.VALIDATE,
+            qa_agent.name,
+            "active",
+            {"qa_report": qa_report.model_dump(mode="json")},
+        )
+
+        # 2. Run the actual Docker-based validation swarm
         state.validation = await run_validation_swarm(state, state.candidate_patches, state.tests)
         state.fix = state.validation.winning_patch
         state.steps_run += 1
@@ -1288,7 +1333,7 @@ class IncidentOrchestrator:
             yield self._event(
                 state,
                 Stage.FAILED,
-                "Validation Swarm",
+                qa_agent.name,
                 "failed",
                 state.validation.model_dump(mode="json"),
                 error="no candidate patch passed validation",
@@ -1298,14 +1343,14 @@ class IncidentOrchestrator:
         next_stage = self.transitions[Stage.VALIDATE]
         self._add_handoff_if_needed(
             state,
-            "Validation Swarm",
+            qa_agent.name,
             next_stage,
             state.validation.model_dump(mode="json"),
         )
         yield self._event(
             state,
             Stage.VALIDATE,
-            "Validation Swarm",
+            qa_agent.name,
             "complete",
             state.validation.model_dump(mode="json"),
         )
@@ -1313,13 +1358,13 @@ class IncidentOrchestrator:
         yield self._event(
             state,
             next_stage,
-            "Validation Swarm",
+            qa_agent.name,
             "handoff",
             {
                 "mention": next_mention,
-                "from_agent": "Validation Swarm",
+                "from_agent": qa_agent.name,
                 "to_agent": next_agent_name,
-                "summary": f"Validation Swarm handed validated fix to {next_agent_name}.",
+                "summary": f"QA Validator validated fix and handed to {next_agent_name}.",
                 "payload": self._stage_payload(state),
             },
         )
@@ -1368,7 +1413,7 @@ class IncidentOrchestrator:
         payload: dict[str, Any],
         summary: str,
     ) -> None:
-        state.band_thread.append(
+        state.handoff_thread.append(
             AgentHandoff(
                 from_agent=from_agent,
                 to_agent=to_agent,
@@ -1380,8 +1425,6 @@ class IncidentOrchestrator:
         )
 
     def _next_agent_metadata(self, stage: Stage) -> tuple[str, str]:
-        if stage == Stage.VALIDATE:
-            return "Validation Swarm", "@validation-swarm"
         agent = self.agents[stage]
         return agent.name, agent.mention
 
@@ -1549,6 +1592,51 @@ def build_agents() -> dict[Stage, IncidentAgent]:
                 "Return JSON only matching the CandidatePatches schema."
             ),
             fallback=_fallback_fix,
+        ),
+        Stage.VALIDATE: IncidentAgent(
+            name=AGENT_DISPLAY_NAMES[Stage.VALIDATE],
+            mention=agent_mention(Stage.VALIDATE),
+            stage=Stage.VALIDATE,
+            provider=Provider.AIML,
+            model_env="VALIDATION_MODEL",
+            default_model="gpt-4.1-mini",
+            output_model=ValidationReport,
+            system_prompt=(
+                "You are a senior QA Engineer responsible for validating candidate patches against a regression test suite.\n\n"
+                "You receive:\n"
+                "  - Two candidate unified diffs (CandidatePatches) from the Patch Generator\n"
+                "  - The regression test written by the Test Architect\n"
+                "  - Pass 1 Docker execution logs (pre-patch baseline)\n"
+                "  - The full repository source files\n\n"
+                "Your ONLY output is a valid JSON object matching the ValidationReport schema — nothing else.\n\n"
+                "Rules:\n"
+                "1. patch_results: for EACH candidate patch, produce a PatchResult entry containing:\n"
+                "   a) patch_id: the identifier from CandidatePatches (e.g. 'patch_a', 'patch_b').\n"
+                "   b) applies_cleanly: true if the diff applies without hunk failures, false otherwise.\n"
+                "   c) test_exit_code: the exit code you predict the regression test will produce after the patch (0 = pass).\n"
+                "   d) test_output_summary: 2-3 sentences describing what the test verifies and what the patched code does.\n"
+                "   e) side_effects: list any unintended behaviour changes, new failure modes, or regressions the patch introduces.\n"
+                "      If none, return an empty list.\n"
+                "   f) correctness_score: integer 0-10 rating how completely this patch resolves the root cause.\n\n"
+                "2. winning_patch_id: the patch_id of the candidate that achieves exit code 0, highest correctness_score,\n"
+                "   and fewest side effects. If both patches fail, set to null.\n\n"
+                "3. confidence: one of 'high', 'medium', or 'low'.\n"
+                "   - high: winning patch passes all tests with no side effects.\n"
+                "   - medium: winning patch passes but has minor side effects or residual uncertainty.\n"
+                "   - low: both patches fail or the evidence is ambiguous.\n\n"
+                "4. validation_notes: a single paragraph explaining your reasoning — which patch won, why the other lost,\n"
+                "   and any caveats the RCA agent should be aware of.\n\n"
+                "5. regression_risk: one of 'none', 'low', 'medium', or 'high' — your assessment of how likely the\n"
+                "   winning patch is to introduce a regression in adjacent code paths.\n\n"
+                "6. suggested_followup_tests: list 2-4 additional test cases (as plain English descriptions) that should\n"
+                "   be written to improve coverage around the patched area.\n\n"
+                "CONSTRAINTS:\n"
+                "- Do NOT invent stack traces, log lines, or test output not present in the provided materials.\n"
+                "- Do NOT apply patches speculatively — reason about them statically against the repo source.\n"
+                "- If a patch modifies a file not present in repo_files, mark applies_cleanly as false and explain in side_effects.\n"
+                "- If confidence is 'low', set winning_patch_id to null and explain fully in validation_notes."
+            ),
+            fallback=_fallback_validation,
         ),
         Stage.RCA: IncidentAgent(
             name=AGENT_DISPLAY_NAMES[Stage.RCA],
@@ -1742,7 +1830,7 @@ def _fallback_rca(state: IncidentState) -> RCAReport:
         incident_summary=context.error_signature,
         customer_impact=context.impact,
         root_cause="Pending confirmation from repro and code review.",
-        timeline=[handoff.created_at.isoformat() for handoff in state.band_thread],
+        timeline=[handoff.created_at.isoformat() for handoff in state.handoff_thread],
         remediation=[winning_patch.summary if winning_patch else "Patch pending."],
         prevention=["Add alert-linked regression tests.", "Review deploy health gates."],
         git_branch=f"fix/{title_slug}-incident-{str(state.run_id)[:8]}",
@@ -1750,6 +1838,17 @@ def _fallback_rca(state: IncidentState) -> RCAReport:
         patch_unified_diff=winning_patch.patch_unified_diff if winning_patch else None,
         validation_summary=validation_logs,
         final_markdown=final,
+    )
+
+
+def _fallback_validation(error: Exception) -> ValidationReport:
+    return ValidationReport(
+        patch_results=[],
+        winning_patch_id=None,
+        confidence="low",
+        validation_notes=f"Validation agent failed with error: {str(error)}. Manual review required.",
+        regression_risk="high",
+        suggested_followup_tests=[],
     )
 
 

@@ -81,7 +81,7 @@ async def test_tracks_actual_usage_without_network_call():
 
 @pytest.mark.anyio
 async def test_blocks_cumulative_run_token_budget():
-    llm = InferenceClients(settings(max_run_tokens=300))
+    llm = InferenceClients(settings(max_run_tokens=400))
     llm.aiml = FakeClient(total_tokens=77)
 
     await llm.json_call(

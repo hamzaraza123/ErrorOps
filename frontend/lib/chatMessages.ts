@@ -18,7 +18,8 @@ const AGENT_COLORS: Record<string, string> = {
   "Repro Sandbox": "#0ea5e9",
   "Regression Test Generator": "#14b8a6",
   "Patch Generator": "#f59e0b",
-  "Validation Swarm": "#06b6d4",
+  "QA Validator": "#06b6d4",
+  "Validation Swarm": "#0891b2",
   "RCA Publisher": "#10b981",
 };
 

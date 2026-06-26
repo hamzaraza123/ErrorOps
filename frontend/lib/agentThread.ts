@@ -13,7 +13,7 @@ export type PipelineAgent = {
   name: string;
   mention: string;
   stage: string;
-  kind: "band" | "infrastructure";
+  kind: "agent" | "infrastructure";
 };
 
 export type AgentStatus = "idle" | "active" | "complete" | "failed";
@@ -35,29 +35,27 @@ export type ThreadMessage = {
 };
 
 const DEFAULT_AGENTS: PipelineAgent[] = [
-  { name: "Alert Triager", mention: "@alert-triager", stage: "triage", kind: "band" },
+  { name: "Alert Triager", mention: "@alert-triager", stage: "triage", kind: "agent" },
   {
     name: "Incident Reproducer",
     mention: "@incident-reproducer",
     stage: "repro",
-    kind: "band",
+    kind: "agent",
   },
-  { name: "Repro Sandbox", mention: "@repro-sandbox", stage: "repro", kind: "infrastructure" },
   {
     name: "Regression Test Generator",
     mention: "@test-generator",
     stage: "test",
-    kind: "band",
+    kind: "agent",
   },
-  { name: "Patch Generator", mention: "@patch-generator", stage: "fix", kind: "band" },
+  { name: "Patch Generator", mention: "@patch-generator", stage: "fix", kind: "agent" },
   {
-    name: "Validation Swarm",
-    mention: "@validation-swarm",
+    name: "QA Validator",
+    mention: "@qa-validator",
     stage: "validate",
-    kind: "infrastructure",
+    kind: "agent",
   },
-  { name: "RCA Publisher", mention: "@rca-publisher", stage: "rca", kind: "band" },
-  { name: "Orchestrator", mention: "@orchestrator", stage: "orchestrator", kind: "infrastructure" },
+  { name: "RCA Publisher", mention: "@rca-publisher", stage: "rca", kind: "agent" },
 ];
 
 export function getPipelineAgents(events: AgentEvent[]): PipelineAgent[] {
@@ -92,7 +90,10 @@ function summarizeActive(event: AgentEvent): string {
     case "fix":
       return "Reading the repro logs and regression test to generate two distinct patch candidates in unified-diff format…";
     case "validate":
-      return "Running both patch candidates simultaneously in isolated Docker containers. First one to pass the regression test wins…";
+      if (event.agent === "QA Validator") {
+        return "Analyzing candidate patches statically to evaluate safety, correctness, and regression risks…";
+      }
+      return "Running both patch candidates simultaneously in isolated Docker containers (Validation Swarm)…";
     case "rca":
       return "Drafting the root cause analysis, commit message, and branch name using the winning patch and validation evidence…";
     default:

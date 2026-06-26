@@ -144,7 +144,7 @@ class AgentHandoff(BaseModel):
     stage: Stage
     mention: str
     payload: dict[str, Any]
-    message_type: str = "band.handoff.v1"
+    message_type: str = "incident.handoff.v1"
     summary: str | None = None
     created_at: datetime = Field(default_factory=_utcnow)
 
@@ -173,13 +173,31 @@ class IncidentState(BaseModel):
     tests: RegressionTests | None = None
     validation: ValidationSwarmResult | None = None
     rca: RCAReport | None = None
-    band_thread: list[AgentHandoff] = Field(default_factory=list)
+    handoff_thread: list[AgentHandoff] = Field(default_factory=list)
     events: list[AgentEvent] = Field(default_factory=list)
     errors: list[str] = Field(default_factory=list)
     repo_path: str | None = None
     repo_full_name: str | None = None
     repo_files: dict[str, str] = Field(default_factory=dict)
     fix_export: dict[str, Any] | None = None
+
+
+class PatchResult(BaseModel):
+    patch_id: str
+    applies_cleanly: bool
+    test_exit_code: int
+    test_output_summary: str
+    side_effects: list[str]
+    correctness_score: int  # 0-10
+
+
+class ValidationReport(BaseModel):
+    patch_results: list[PatchResult]
+    winning_patch_id: str | None
+    confidence: Literal["high", "medium", "low"]
+    validation_notes: str
+    regression_risk: Literal["none", "low", "medium", "high"]
+    suggested_followup_tests: list[str]
 
 
 class RunRequest(BaseModel):

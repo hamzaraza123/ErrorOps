@@ -4,7 +4,7 @@ import websockets
 import urllib.request
 
 alert = {
-    "repo_url": "https://github.com/band-incident-response/band-of-agents-hackathon.git",
+    "repo_url": "https://github.com/hamzaraza123/mock-buggy-project.git",
     "service": "checkout",
     "error": "TypeError: payload is required",
     "severity": "sev1",

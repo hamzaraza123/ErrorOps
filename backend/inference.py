@@ -40,7 +40,12 @@ class ProviderSettings:
     featherless_model: str
     aiml_base_url: str
     featherless_base_url: str
-    openrouter_base_url: str
+    openrouter_base_url: str = "https://openrouter.ai/api/v1"
+    llm_provider: str = ""
+    openrouter_model: str = "google/gemini-2.5-flash:free"
+    generic_openai_base_url: str = ""
+    generic_openai_api_key: str = ""
+    generic_openai_model: str = ""
 
     @classmethod
     def from_env(cls) -> "ProviderSettings":
@@ -57,6 +62,11 @@ class ProviderSettings:
             aiml_base_url=os.getenv("AIML_BASE_URL", "https://api.aimlapi.com/v1"),
             featherless_base_url=os.getenv("FEATHERLESS_BASE_URL", "https://api.featherless.ai/v1"),
             openrouter_base_url=os.getenv("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"),
+            llm_provider=os.getenv("LLM_PROVIDER", "").strip().lower(),
+            openrouter_model=os.getenv("OPENROUTER_MODEL", "google/gemini-2.5-flash:free"),
+            generic_openai_base_url=os.getenv("GENERIC_OPENAI_BASE_URL", ""),
+            generic_openai_api_key=os.getenv("GENERIC_OPENAI_API_KEY", ""),
+            generic_openai_model=os.getenv("GENERIC_OPENAI_MODEL", ""),
         )
 
 
@@ -141,6 +151,7 @@ class InferenceClients:
         self.guard = SpendGuard(self.settings.max_run_usd, self.settings.max_run_tokens)
         if AsyncOpenAI is None:
             self.aiml = self.aiml_2 = self.featherless = self.featherless_2 = self.openrouter = None
+            self.generic = None
             return
         self.aiml = AsyncOpenAI(
             base_url=self.settings.aiml_base_url,
@@ -157,8 +168,8 @@ class InferenceClients:
             api_key=os.getenv("FEATHERLESS_API_KEY") or "missing",
             timeout=self.settings.request_timeout_seconds,
             default_headers={
-                "HTTP-Referer": "https://github.com/band-incident-response",
-                "X-Title": "Band Incident Response",
+                "HTTP-Referer": "https://github.com/incident-response",
+                "X-Title": "Incident Response Pipeline",
             },
         )
         self.featherless_2 = AsyncOpenAI(
@@ -166,8 +177,8 @@ class InferenceClients:
             api_key=os.getenv("FEATHERLESS_API_KEY_2") or os.getenv("FEATHERLESS_API_KEY") or "missing",
             timeout=self.settings.request_timeout_seconds,
             default_headers={
-                "HTTP-Referer": "https://github.com/band-incident-response",
-                "X-Title": "Band Incident Response (Fallback)",
+                "HTTP-Referer": "https://github.com/incident-response",
+                "X-Title": "Incident Response Pipeline (Fallback)",
             },
         )
         self.openrouter = AsyncOpenAI(
@@ -175,9 +186,14 @@ class InferenceClients:
             api_key=os.getenv("OPENROUTER_API_KEY") or "missing",
             timeout=self.settings.request_timeout_seconds,
             default_headers={
-                "HTTP-Referer": "https://github.com/band-incident-response",
-                "X-Title": "Band Incident Response",
+                "HTTP-Referer": "https://github.com/incident-response",
+                "X-Title": "Incident Response Pipeline",
             },
+        )
+        self.generic = AsyncOpenAI(
+            base_url=self.settings.generic_openai_base_url or "https://api.openai.com/v1",
+            api_key=self.settings.generic_openai_api_key or "missing",
+            timeout=self.settings.request_timeout_seconds,
         )
 
     async def json_call(
@@ -191,6 +207,80 @@ class InferenceClients:
     ) -> T:
         if not self.settings.live_llm_enabled:
             raise GuardrailBlocked("LIVE_LLM_ENABLED=false")
+
+        # Global LLM provider routing if configured
+        if self.settings.llm_provider:
+            clients_to_try = []
+            if self.settings.llm_provider == "openrouter":
+                clients_to_try = [
+                    (self.openrouter, self.settings.openrouter_model, "openrouter"),
+                    (self.generic, self.settings.generic_openai_model, "generic"),
+                ]
+            elif self.settings.llm_provider == "generic":
+                clients_to_try = [
+                    (self.generic, self.settings.generic_openai_model, "generic"),
+                    (self.openrouter, self.settings.openrouter_model, "openrouter"),
+                ]
+
+            schema_hint = output_model.model_json_schema()
+            schema_json = json.dumps(schema_hint, separators=(",", ":"))
+            prompt_tokens = estimate_tokens(system) + estimate_tokens(user) + estimate_tokens(schema_json)
+            if prompt_tokens > self.settings.max_prompt_tokens:
+                print(f"DEBUG: prompt_tokens ({prompt_tokens}) > max_prompt_tokens ({self.settings.max_prompt_tokens})")
+                raise GuardrailBlocked(f"LLM call blocked by MAX_PROMPT_TOKENS guardrail (prompt_tokens={prompt_tokens})")
+            
+            reserved_tokens = self.guard.reserve(prompt_tokens + self.settings.max_agent_tokens, 0.0)
+            messages = [
+                {"role": "system", "content": system},
+                {
+                    "role": "user",
+                    "content": (
+                        f"{user}\n\nReturn only JSON matching this schema:\n"
+                        f"{schema_json}"
+                    ),
+                },
+            ]
+            
+            response = None
+            errors: list[str] = []
+            for client_obj, model_name, label in clients_to_try:
+                if client_obj is None:
+                    continue
+                # If generic is targeted but has no base_url or api_key, skip it
+                if label == "generic" and not self.settings.generic_openai_base_url and not self.settings.generic_openai_api_key:
+                    continue
+                
+                try:
+                    response = await _call_with_backoff(
+                        client_obj, model_name, messages,
+                        max_tokens=self.settings.max_agent_tokens,
+                        timeout_seconds=self.settings.request_timeout_seconds,
+                        label=label,
+                    )
+                    print(f"[inference] Routed fallback chain: {label} succeeded.")
+                    break
+                except Exception as exc:
+                    err_msg = f"{label} failed: {exc}"
+                    errors.append(err_msg)
+                    print(f"[inference] Routed fallback chain: {err_msg} — trying next...")
+            
+            if response is None:
+                raise GuardrailBlocked(
+                    f"All routed inference options exhausted. Errors: {'; '.join(errors)}"
+                )
+
+            usage = getattr(response, "usage", None)
+            actual_tokens = getattr(usage, "total_tokens", None) if usage is not None else None
+            self.guard.reconcile(reserved_tokens, actual_tokens, 0.0)
+            content = response.choices[0].message.content or "{}"
+            try:
+                return output_model.model_validate_json(content)
+            except ValidationError:
+                pass
+            try:
+                return output_model.model_validate(json.loads(content))
+            except (ValidationError, json.JSONDecodeError) as exc:
+                raise GuardrailBlocked(f"LLM response could not be parsed: {exc}") from exc
 
         if provider == Provider.AIML:
             primary_client = self.aiml

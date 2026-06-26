@@ -1,4 +1,4 @@
-# Band Incident Response
+# ErrorOps Incident Response
 
 Autonomous incident pipeline: clone a GitHub repo, reproduce in Docker, write a regression test, generate and validate fixes, publish an RCA, then push a branch and open a PR.
 
@@ -42,7 +42,7 @@ cd frontend && npm ci && npm run dev
 
 1. Confirm `curl http://localhost:8000/health` shows `"docker_available": true`
 2. Open http://localhost:3000 → **Run local demo**
-3. Watch the **Band agent thread** (triage → repro → test → fix → validate → RCA)
+3. Watch the **local agent thread** (triage → repro → test → fix → validate → RCA)
 
 The local demo uses `demo_alert.json` and the bundled `services/checkout/handler.py` bug — no GitHub token, no LLM API keys required.
 
@@ -125,15 +125,11 @@ The API refuses to start if API key or webhook secret are missing in shared mode
 
 Failures emit a single terminal `failed` event — never `done` after `failed`.
 
-## Band SDK runtime
-
-See [BAND_RUNTIME.md](BAND_RUNTIME.md). The Band path does **not** run Docker validation or open PRs.
-
 ## Observability
 
 - `GET /health` — liveness + Docker status (UI pre-flight uses this)  
 - `GET /metrics` — incident counters  
-- Run logs — `~/.band-runs/<run_id>.jsonl` when `RUNS_PERSIST=true`
+- Run logs — `~/.incident-runs/<run_id>.jsonl` when `RUNS_PERSIST=true`
 
 ## Security notes
 

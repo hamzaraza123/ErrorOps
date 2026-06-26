@@ -1,1 +1,1 @@
-"""Band incident response backend."""
+"""Incident response backend."""

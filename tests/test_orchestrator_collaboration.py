@@ -7,7 +7,7 @@ from pydantic import BaseModel
 
 from backend.agent_names import AGENT_DISPLAY_NAMES, agent_mention
 from backend.agent_loop import IncidentAgent, IncidentOrchestrator, _fallback_fix, _fallback_rca
-from backend.agent_loop import _fallback_repro, _fallback_tests, _fallback_triage
+from backend.agent_loop import _fallback_repro, _fallback_tests, _fallback_triage, _fallback_validation
 from backend.schemas import (
     CandidatePatches,
     IncidentContext,
@@ -19,6 +19,7 @@ from backend.schemas import (
     ReproPlan,
     Stage,
     ValidationSwarmResult,
+    ValidationReport,
 )
 
 
@@ -73,6 +74,17 @@ def fake_agents() -> dict[Stage, IncidentAgent]:
             model_env="",
             default_model="",
         ),
+        Stage.VALIDATE: IncidentAgent(
+            name=AGENT_DISPLAY_NAMES[Stage.VALIDATE],
+            mention=agent_mention(Stage.VALIDATE),
+            stage=Stage.VALIDATE,
+            provider=Provider.AIML,
+            output_model=ValidationReport,
+            system_prompt="",
+            fallback=_fallback_validation,
+            model_env="",
+            default_model="",
+        ),
         Stage.RCA: IncidentAgent(
             name=AGENT_DISPLAY_NAMES[Stage.RCA],
             mention=agent_mention(Stage.RCA),
@@ -110,14 +122,37 @@ async def fake_validation_swarm(_state, patches, _tests):
     )
 
 
-class BandCollaborationTests(unittest.IsolatedAsyncioTestCase):
-    async def test_sandbox_and_validation_are_band_thread_participants(self) -> None:
+async def fake_build_verified_patches(_state, _llm):
+    from backend.schemas import CodePatch, CandidatePatches
+    return CandidatePatches(
+        candidates=[
+            CodePatch(
+                summary="fake fix 1",
+                files_changed=["handler.py"],
+                patch_unified_diff="--- handler.py\n+++ handler.py\n@@ -1,1 +1,2 @@\n-old\n+new",
+                risk_notes=[],
+                rollback_plan="rollback"
+            ),
+            CodePatch(
+                summary="fake fix 2",
+                files_changed=["handler.py"],
+                patch_unified_diff="--- handler.py\n+++ handler.py\n@@ -1,1 +1,2 @@\n-old\n+new2",
+                risk_notes=[],
+                rollback_plan="rollback"
+            )
+        ]
+    )
+
+
+class OrchestratorCollaborationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_sandbox_and_validation_are_thread_participants(self) -> None:
         orchestrator = IncidentOrchestrator()
         orchestrator.agents = fake_agents()
 
         with (
             patch("backend.agent_loop.run_repro_pass1", fake_repro_pass1),
             patch("backend.agent_loop.run_validation_swarm", fake_validation_swarm),
+            patch("backend.agent_loop._build_verified_patches", fake_build_verified_patches),
         ):
             events = [
                 event
@@ -137,7 +172,7 @@ class BandCollaborationTests(unittest.IsolatedAsyncioTestCase):
             event for event in events if event.status == "handoff"
         ]
         self.assertIn("Repro Sandbox", [event.payload["to_agent"] for event in state_events])
-        self.assertIn("Validation Swarm", [event.payload["to_agent"] for event in state_events])
+        self.assertIn("QA Validator", [event.payload["to_agent"] for event in state_events])
 
         rca_payload = done.payload["rca"]
         self.assertGreaterEqual(len(rca_payload["timeline"]), 5)

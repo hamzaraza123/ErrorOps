@@ -11,4 +11,5 @@ agent_config.yaml
 venv/
 .venv/
 conda-env/
-band_incident_response.egg-info/
+incident_response.egg-info/
+*.egg-info/

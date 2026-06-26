@@ -54,7 +54,7 @@ Write-Host "Backend healthy. docker_available=$($health.docker_available)"
 if (-not (Test-Path "$Root\frontend\node_modules")) {
     Write-Host "Installing frontend dependencies..."
     Push-Location "$Root\frontend"
-    npm ci
+    npm install
     Pop-Location
 }
 
@@ -63,7 +63,7 @@ $frontend = Start-Process -FilePath "cmd" -ArgumentList "/c", "npm", "run", "dev
     -WorkingDirectory "$Root\frontend" -PassThru
 
 Write-Host ""
-Write-Host "=== Band Incident Response ==="
+Write-Host "=== ErrorOps Incident Response ==="
 Write-Host "  UI:      http://localhost:3000  (use 'Local demo' tab)"
 Write-Host "  API:     http://127.0.0.1:8000/health"
 Write-Host "  Backend PID: $($backend.Id)  Frontend PID: $($frontend.Id)"

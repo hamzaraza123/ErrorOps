@@ -58,7 +58,7 @@ def check_docker_smoke() -> Tuple[bool, str | None]:
         client = docker.from_env()
         client.containers.run(
             "alpine:3.19",
-            "echo band-smoke-ok",
+            "echo smoke-ok",
             remove=True,
             detach=False,
         )

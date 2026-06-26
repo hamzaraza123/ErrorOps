@@ -7,7 +7,7 @@ from typing import Any
 
 
 def runs_dir() -> Path:
-    return Path(os.getenv("RUNS_DIR", Path.home() / ".band-runs")).expanduser()
+    return Path(os.getenv("RUNS_DIR", Path.home() / ".incident-runs")).expanduser()
 
 
 def persistence_enabled() -> bool:

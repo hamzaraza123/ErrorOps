@@ -56,7 +56,7 @@ def _parse_github_repo(value: str) -> str | None:
 
 
 def _repo_cache_path(repo_full_name: str) -> str:
-    root = os.getenv("REPOS_ROOT", os.path.join(os.path.expanduser("~"), ".band-repos"))
+    root = os.getenv("REPOS_ROOT", os.path.join(os.path.expanduser("~"), ".incident-repos"))
     safe_name = repo_full_name.replace("/", "__")
     return os.path.join(root, safe_name)
 
@@ -132,7 +132,7 @@ def normalize_alert(raw: dict[str, Any]) -> dict[str, Any]:
         if repo_full_name:
             alert["repo_path"] = _repo_cache_path(repo_full_name)
         else:
-            root = os.getenv("REPOS_ROOT", os.path.join(os.path.expanduser("~"), ".band-repos"))
+            root = os.getenv("REPOS_ROOT", os.path.join(os.path.expanduser("~"), ".incident-repos"))
             alert["repo_path"] = os.path.join(root, service_short)
 
     uses_docker = bool(

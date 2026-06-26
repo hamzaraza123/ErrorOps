@@ -35,7 +35,7 @@ curl -sf http://127.0.0.1:8000/health | head -c 200
 echo ""
 
 if [[ ! -d frontend/node_modules ]]; then
-  (cd frontend && npm ci)
+  (cd frontend && npm install)
 fi
 
 echo "Starting frontend on http://localhost:3000 ..."
@@ -43,7 +43,7 @@ echo "Starting frontend on http://localhost:3000 ..."
 FRONTEND_PID=$!
 
 echo ""
-echo "=== Band Incident Response ==="
+echo "=== ErrorOps Incident Response ==="
 echo "  UI:      http://localhost:3000  (use Local demo tab)"
 echo "  API:     http://127.0.0.1:8000/health"
 echo "  Backend PID: $BACKEND_PID  Frontend PID: $FRONTEND_PID"
